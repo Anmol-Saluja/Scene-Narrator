@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push: { branches: [main] }
+  pull_request:
+
+jobs:
+  build-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt (Ubuntu packages)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qt6-base-dev qt6-declarative-dev qt6-multimedia-dev \
+            qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+            qml6-module-qtquick-window qml6-module-qtqml-workerscript qml6-module-qtquick-templates \
+            ninja-build
+
+      - name: Install Qt (Windows)
+        if: runner.os == 'Windows'
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.*"
+          modules: qtmultimedia
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Unit tests
+        working-directory: build
+        env: { QT_QPA_PLATFORM: offscreen }
+        run: ctest --output-on-failure
+
+      - name: Smoke test (app starts and renders)
+        if: runner.os == 'Linux'
+        env: { QT_QPA_PLATFORM: offscreen, QT_QUICK_BACKEND: software }
+        run: ./build/scene-narrator --screenshot smoke.png 1500
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with: { name: smoke-screenshot, path: smoke.png }
